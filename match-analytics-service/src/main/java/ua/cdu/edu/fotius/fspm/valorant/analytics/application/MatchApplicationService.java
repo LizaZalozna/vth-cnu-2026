@@ -3,7 +3,7 @@ package ua.cdu.edu.fotius.fspm.valorant.analytics.application;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.*;
-//import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.repository.MatchRepository;
+import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.repository.MatchRepository;
 
 @Singleton
 public class MatchApplicationService {
@@ -44,7 +44,7 @@ public class MatchApplicationService {
                 rankRes.tierStatus()
         );
         try {
-          //  matchRepository.save(match);
+            matchRepository.save(match);
         } catch (Exception e) {
             compensateArchive(rosterId, authHeader);
             throw new HttpStatusException(
@@ -57,8 +57,8 @@ public class MatchApplicationService {
         return match;
     }
 
-    public List<MatchHistoryUnit> getMatchHistory(PlayerId playerId) {
-        //return matchRepository.findHistoryByPlayer(playerId);
+    public List<MatchHistoryUnit> getMatchHistory(String playerId) {
+        return matchRepository.findHistoryByPlayer(playerId);
     }
 
     private void checkRosterIsLocked(RosterId rosterId, String authHeader) {
