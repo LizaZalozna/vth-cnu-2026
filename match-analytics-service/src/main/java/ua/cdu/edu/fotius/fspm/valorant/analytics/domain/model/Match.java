@@ -15,7 +15,7 @@ public class Match {
     private final String tierStatus;
 
     public Match(MatchId id, String rosterId, String mapName,
-                 boolean isWin, int roundMargin, CombatScore score, int deltaRR, String tierStatus) {
+                 boolean isWin, int roundMargin, UserScore score, int deltaRR, String tierStatus) {
         if (rosterId == null || rosterId.isBlank()) {
             throw new DomainException("INVALID_ROSTER_ID", "Roster id is required");
         }
@@ -44,7 +44,7 @@ public class Match {
     public String getMapName() { return mapName; }
     public boolean isWin() { return isWin; }
     public int getRoundMargin() { return roundMargin; }
-    public CombatScore getScore() { return score; }
+    public UserScore getScore() { return score; }
     public int getDeltaRR() { return deltaRR; }
     public String getTierStatus() { return tierStatus; }
 }

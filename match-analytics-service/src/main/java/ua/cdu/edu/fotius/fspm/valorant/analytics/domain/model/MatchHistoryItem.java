@@ -1,9 +1,14 @@
 package ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model;
 
-public record MatchHistoryUnit(
+public record MatchHistoryItem(
         String matchId,
         String mapName,
-        bool isWin,
+        boolean isWin,
         int deltaRR,
         String tierStatus
-) {}
+)
+{
+    public String result() {
+        return isWin ? "WIN" : "LOSS";
+    }
+}
