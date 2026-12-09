@@ -47,7 +47,7 @@ import ua.cdu.edu.fotius.fspm.valorant.roster.domain.model.RosterStatus;
 public class RosterController {
 
     private static final Set<String> ALLOWED_MAPS = Set.of(
-        "Ascent", "Bind", "Haven", "Split", "Icebox", "Breeze", "Fracture", "Pearl", "Lotus", "Sunset", "Abyss"
+            "Ascent", "Bind", "Haven", "Split", "Icebox", "Breeze", "Fracture", "Pearl", "Lotus", "Sunset", "Abyss"
     );
 
     private static final Logger log = LoggerFactory.getLogger(RosterController.class);
@@ -67,53 +67,53 @@ public class RosterController {
 
     @Serdeable
     public record LoginRequest(
-        @NotBlank(message = "playerTag is required")
-        @Size(min = 3, max = 50, message = "playerTag must be between 3 and 50 characters")
-        String playerTag,
+            @NotBlank(message = "playerTag is required")
+            @Size(min = 3, max = 50, message = "playerTag must be between 3 and 50 characters")
+            String playerTag,
 
-        @NotBlank(message = "pin is required")
-        @Pattern(regexp = "^\\d{4,6}$", message = "pin must contain 4 to 6 digits")
-        String pin
+            @NotBlank(message = "pin is required")
+            @Pattern(regexp = "^\\d{4,6}$", message = "pin must contain 4 to 6 digits")
+            String pin
     ) {}
 
     @Serdeable public record LoginResponse(String accessToken, String tokenType, int expiresIn) {}
     @Serdeable public record LinkDto(String href, String method) {}
     @Serdeable public record MemberDto(int slot, String playerId, String playerTag, String agentKey, String roleType) {}
     @Serdeable public record RosterResponseDto(String id, String captainId, String mapName, String status,
-        @JsonInclude(JsonInclude.Include.ALWAYS) List<MemberDto> members, Map<String, LinkDto> _links) {}
+                                               @JsonInclude(JsonInclude.Include.ALWAYS) List<MemberDto> members, Map<String, LinkDto> _links) {}
 
     @Serdeable
     public record CreateRosterRequest(
-        @NotBlank(message = "mapName is required")
-        @Size(max = 30, message = "mapName must not exceed 30 characters")
-        String mapName,
+            @NotBlank(message = "mapName is required")
+            @Size(max = 30, message = "mapName must not exceed 30 characters")
+            String mapName,
 
-        @NotBlank(message = "creatorPlayerId is required")
-        @Size(max = 36, message = "creatorPlayerId must not exceed 36 characters")
-        String creatorPlayerId
+            @NotBlank(message = "creatorPlayerId is required")
+            @Size(max = 36, message = "creatorPlayerId must not exceed 36 characters")
+            String creatorPlayerId
     ) {}
 
     @Serdeable
     public record AddAgentRequest(
-        @Nullable
-        @Min(value = 1, message = "slot must be between 1 and 5")
-        @Max(value = 5, message = "slot must be between 1 and 5")
-        Integer slot,
+            @Nullable
+            @Min(value = 1, message = "slot must be between 1 and 5")
+            @Max(value = 5, message = "slot must be between 1 and 5")
+            Integer slot,
 
-        @NotBlank(message = "playerId is required")
-        @Size(max = 36, message = "playerId must not exceed 36 characters")
-        String playerId,
+            @NotBlank(message = "playerId is required")
+            @Size(max = 36, message = "playerId must not exceed 36 characters")
+            String playerId,
 
-        @NotBlank(message = "agentKey is required")
-        @Pattern(regexp = "^[a-zA-Z0-9_-]{2,30}$", message = "agentKey must be 2-30 alphanumeric characters")
-        String agentKey
+            @NotBlank(message = "agentKey is required")
+            @Pattern(regexp = "^[a-zA-Z0-9_-]{2,30}$", message = "agentKey must be 2-30 alphanumeric characters")
+            String agentKey
     ) {}
 
     @Serdeable
     public record TransferCaptainRequest(
-        @NotBlank(message = "newCaptainId is required")
-        @Size(max = 36, message = "newCaptainId must not exceed 36 characters")
-        String newCaptainId
+            @NotBlank(message = "newCaptainId is required")
+            @Size(max = 36, message = "newCaptainId must not exceed 36 characters")
+            String newCaptainId
     ) {}
 
     @Serdeable public record ErrorDto(String code, String message) {}
@@ -148,8 +148,8 @@ public class RosterController {
         if (ALLOWED_MAPS.stream().noneMatch(m -> m.equalsIgnoreCase(req.mapName().trim()))) {
             log.warn("POST /rosters - unsupported map: {}", req.mapName());
             return HttpResponse.badRequest(new ErrorDto(
-                "UNSUPPORTED_MAP",
-                "Map '" + req.mapName() + "' is not in the active competitive map pool"
+                    "UNSUPPORTED_MAP",
+                    "Map '" + req.mapName() + "' is not in the active competitive map pool"
             ));
         }
 
@@ -194,8 +194,8 @@ public class RosterController {
         if (currentUserId.trim().equals(req.newCaptainId().trim())) {
             log.warn("PUT /rosters/{}/captain - self-transfer attempted: {}", id, currentUserId);
             return HttpResponse.badRequest(new ErrorDto(
-                "SELF_CAPTAIN_TRANSFER",
-                "newCaptainId must differ from the current captain ID"
+                    "SELF_CAPTAIN_TRANSFER",
+                    "newCaptainId must differ from the current captain ID"
             ));
         }
         rosterService.transferCaptain(new RosterId(id), new PlayerId(currentUserId), new PlayerId(req.newCaptainId()));
@@ -256,6 +256,9 @@ public class RosterController {
         } else if (ex.getCode().startsWith("ROSTER_ALREADY_ARCHIVED")) {
             status = HttpStatus.CONFLICT;
             log.warn("Domain error (conflict): {} - {}", ex.getCode(), ex.getMessage());
+        } else if (ex.getCode().startsWith("ROSTER_NOT_IN_DRAFT")) {
+            status = HttpStatus.CONFLICT;
+            log.warn("Domain error (conflict): {} - {}", ex.getCode(), ex.getMessage());
         } else {
             status = HttpStatus.BAD_REQUEST;
             log.error("Domain error (bad request): {} - {}", ex.getCode(), ex.getMessage());
@@ -266,8 +269,8 @@ public class RosterController {
     private RosterResponseDto toHalResponse(Roster roster, PlayerId viewerId) {
         String id = roster.getId().value();
         List<MemberDto> memberDtos = roster.getMembers().stream()
-            .map(m -> new MemberDto(m.getSlot(), m.getPlayerId().value(), m.getPlayerTag(), m.getAgentKey().value(), m.getRoleType().name()))
-            .toList();
+                .map(m -> new MemberDto(m.getSlot(), m.getPlayerId().value(), m.getPlayerTag(), m.getAgentKey().value(), m.getRoleType().name()))
+                .toList();
 
         Map<String, LinkDto> links = new HashMap<>();
         links.put("self", new LinkDto("/api/v1/rosters/" + id, "GET"));
@@ -281,12 +284,12 @@ public class RosterController {
                     links.put("lock_in", new LinkDto("/api/v1/rosters/" + id + "/lock", "POST"));
                 }
             }
-            
+
             // Add remove_agent links for each member
             for (RosterMember member : roster.getMembers()) {
                 String removeLink = "/api/v1/rosters/" + id + "/agents/" + member.getAgentKey().value();
-                links.put("remove_agent_" + member.getAgentKey().value(), 
-                    new LinkDto(removeLink, "DELETE"));
+                links.put("remove_agent_" + member.getAgentKey().value(),
+                        new LinkDto(removeLink, "DELETE"));
             }
         } else if (roster.getStatus() == RosterStatus.LOCKED) {
             if (isCaptain) {
@@ -294,8 +297,8 @@ public class RosterController {
             }
             if (analyticsServiceUrl != null && !analyticsServiceUrl.isBlank()) {
                 String baseUrl = analyticsServiceUrl.endsWith("/")
-                    ? analyticsServiceUrl.substring(0, analyticsServiceUrl.length() - 1)
-                    : analyticsServiceUrl;
+                        ? analyticsServiceUrl.substring(0, analyticsServiceUrl.length() - 1)
+                        : analyticsServiceUrl;
                 links.put("submit_match", new LinkDto(baseUrl + "/api/v1/matches/submit", "POST"));
             }
         } else if (roster.getStatus() == RosterStatus.ARCHIVED) {
@@ -305,12 +308,12 @@ public class RosterController {
         }
 
         return new RosterResponseDto(
-            id,
-            roster.getCaptainId().value(),
-            roster.getMapName(),
-            roster.getStatus().name(),
-            memberDtos,
-            links
+                id,
+                roster.getCaptainId().value(),
+                roster.getMapName(),
+                roster.getStatus().name(),
+                memberDtos,
+                links
         );
     }
 }
