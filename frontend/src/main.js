@@ -4,7 +4,26 @@ import SEED_AGENTS from './assets/agents-seed.json';
 const ROSTER_SERVICE = import.meta.env.VITE_ROSTER_SERVICE_URL;
 const ANALYTICS_SERVICE = import.meta.env.VITE_ANALYTICS_SERVICE_URL;
 const MODE_NAME = import.meta.env.VITE_MODE_NAME || 'Development';
-let CURRENT_USER_ID = localStorage.getItem('user_id') || 'p-001';
+const memoryStorage = new Map();
+const safeStorage = {
+    getItem(key) {
+        try {
+            const v = globalThis.localStorage?.getItem(key);
+            return v ?? memoryStorage.get(key) ?? null;
+        } catch {
+            return memoryStorage.get(key) ?? null;
+        }
+    },
+    setItem(key, value) {
+        try { globalThis.localStorage?.setItem(key, value); return; } catch { /* fallback */ }
+        memoryStorage.set(key, String(value));
+    },
+    removeItem(key) {
+        try { globalThis.localStorage?.removeItem(key); } catch { /* fallback */ }
+        memoryStorage.delete(key);
+    }
+};
+let CURRENT_USER_ID = safeStorage.getItem('user_id') || 'p-001';
 
 // Resolves a HAL link href to an absolute URL. Server may emit either a
 // service-relative href ("/api/v1/rosters/...") or an absolute cross-service href
@@ -110,6 +129,10 @@ const MAPS = [
 let availableAgents = [];
 let currentRoster = null;
 
+export function setCurrentRosterForTests(roster) {
+    currentRoster = roster;
+}
+
 // Executes on page load
 if (document.getElementById('user-select')) {
     document.getElementById('user-select').value = CURRENT_USER_ID;
@@ -125,13 +148,13 @@ if (document.getElementById('user-select')) {
             });
             if (res.ok) {
                 const data = await res.json();
-                localStorage.setItem('jwt_token', data.accessToken);
+                safeStorage.setItem('jwt_token', data.accessToken);
             }
         } catch (e) {
-            localStorage.setItem('jwt_token', `mock-jwt-token-for-${selectedTag}`);
+            safeStorage.setItem('jwt_token', `mock-jwt-token-for-${selectedTag}`);
         }
         CURRENT_USER_ID = selectedUser;
-        localStorage.setItem('user_id', selectedUser);
+        safeStorage.setItem('user_id', selectedUser);
         loadRoster();
     };
 }
@@ -140,7 +163,7 @@ async function fetchRiotCatalog() {
     const statusEl = document.getElementById('catalog-status');
 
     // Tier 1: Instant First Paint from Cache or Bundled Meta Seed
-    const cached = localStorage.getItem('cached_agents_catalog');
+    const cached = safeStorage.getItem('cached_agents_catalog');
     if (cached) {
         try {
             availableAgents = JSON.parse(cached);
@@ -174,7 +197,7 @@ async function fetchRiotCatalog() {
 
         if (liveAgents.length > 0) {
             availableAgents = liveAgents;
-            localStorage.setItem('cached_agents_catalog', JSON.stringify(availableAgents));
+            safeStorage.setItem('cached_agents_catalog', JSON.stringify(availableAgents));
             if (statusEl) statusEl.innerText = "Riot API Online (Full Roster)";
             renderAgentCatalog();
         }
@@ -190,7 +213,7 @@ async function fetchRiotCatalog() {
 export async function loadRoster() {
     const envBadge = document.getElementById('env-mode-badge');
     if (envBadge) envBadge.innerText = `Mode: ${MODE_NAME}`;
-    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
+    const token = safeStorage.getItem('jwt_token') || 'mock-jwt-token';
 
     if (ROSTER_SERVICE === 'mock') { // For mock mode (no backend)
         currentRoster = {
@@ -207,7 +230,7 @@ export async function loadRoster() {
 
     // Against a live backend there must be a real token (from a successful login).
     // Never send the mock fallback to the backend — show the not-logged-in state locally.
-    if (!localStorage.getItem('jwt_token')) {
+    if (!safeStorage.getItem('jwt_token')) {
         currentRoster = null;
         renderRosterUI(currentRoster, 'unauthenticated');
         return;
@@ -216,7 +239,7 @@ export async function loadRoster() {
     try {
         // Hardcoded roster URL with our fixed ID. In real life this would be provided from roster selection UI or by the component caller.
         const res = await apiFetch(`${ROSTER_SERVICE}/api/v1/rosters/r-101`, {
-            headers: { 
+            headers: {
                 'X-Player-Id': CURRENT_USER_ID,
                 'Authorization': `Bearer ${token}`
             }
@@ -282,10 +305,10 @@ export function renderRosterUI(roster, reason = 'unknown') {
                 </div>
                 <div class="flex items-center space-x-2">
                     <span class="px-3 py-1 font-mono text-xs font-bold rounded uppercase clip-corner ${
-                        roster.status === 'LOCKED' ? 'bg-red-950 text-red-300 border border-red-500/60 shadow-neon' : 
-                        roster.status === 'ARCHIVED' ? 'bg-gray-900 text-gray-400 border border-gray-700' :
-                        'bg-amber-950 text-amber-300 border border-amber-500/60'
-                    }">${roster.status} PHASE</span>
+        roster.status === 'LOCKED' ? 'bg-red-950 text-red-300 border border-red-500/60 shadow-neon' :
+            roster.status === 'ARCHIVED' ? 'bg-gray-900 text-gray-400 border border-gray-700' :
+                'bg-amber-950 text-amber-300 border border-amber-500/60'
+    }">${roster.status} PHASE</span>
                 </div>
             </div>
         </div>
@@ -302,14 +325,14 @@ export function renderRosterUI(roster, reason = 'unknown') {
     for (let i = 0; i < 5; i++) {
         const slot = i + 1;
         const member = members.find(m => m.slot === slot);
-        
+
         if (member) {
             // Find agent icon from availableAgents
             const agentIcon = availableAgents.find(a => a.displayName.toLowerCase() === member.agentKey.toLowerCase())?.fullPortrait || '/agent-placeholder.svg';
-            
+
             const removeLink = roster._links && roster._links[`remove_agent_${member.agentKey}`];
             const hasRemovePermission = removeLink !== undefined;
-            
+
             grid.innerHTML += `
                 <div class="bg-valodark/90 border border-gray-700/80 rounded-lg p-3 flex items-center space-x-3 clip-card">
                     <img src="${agentIcon}"
@@ -368,6 +391,44 @@ export function renderRosterUI(roster, reason = 'unknown') {
         btn.onclick = () => unarchiveRoster();
         actionsBox.appendChild(btn);
     }
+
+    if (roster._links && roster._links.transfer_captain) {
+        const wrap = document.createElement('div');
+        wrap.className = 'flex items-center gap-2 flex-wrap';
+
+        const select = document.createElement('select');
+        select.id = 'transfer-captain-select';
+        select.className = 'bg-valodark border border-gray-700 text-gray-200 font-mono text-xs px-2 py-2 rounded';
+        const eligible = (roster.members || []).filter(m => m.playerId !== roster.captainId);
+        if (eligible.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = 'No eligible members';
+            select.appendChild(opt);
+            select.disabled = true;
+        } else {
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = 'Select new captain';
+            select.appendChild(placeholder);
+            eligible.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m.playerId;
+                opt.textContent = `${m.playerTag || m.playerId} (${m.playerId})`;
+                select.appendChild(opt);
+            });
+        }
+
+        const btn = document.createElement('button');
+        btn.id = 'transfer-captain-btn';
+        btn.className = 'bg-purple-700 hover:bg-purple-600 text-white font-teko text-lg tracking-wider px-4 py-1.5 clip-button uppercase';
+        btn.textContent = 'TRANSFER CAPTAIN';
+        btn.onclick = () => transferCaptain(roster._links.transfer_captain);
+
+        wrap.appendChild(select);
+        wrap.appendChild(btn);
+        actionsBox.appendChild(wrap);
+    }
 }
 
 function renderAgentCatalog() {
@@ -399,15 +460,15 @@ window.selectAgentFromCatalog = async (agentKey) => {
         return;
     }
 
-    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
-    
+    const token = safeStorage.getItem('jwt_token') || 'mock-jwt-token';
+
     // Find next available slot
     const occupiedSlots = new Set(currentRoster.members.map(m => m.slot));
     let slot = 1;
     while (occupiedSlots.has(slot) && slot <= 5) {
         slot++;
     }
-    
+
     const playerId = `p-00${slot}`;
 
     if (ROSTER_SERVICE === 'mock') {
@@ -459,7 +520,7 @@ window.removeAgent = async (agentKey) => {
         return;
     }
 
-    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
+    const token = safeStorage.getItem('jwt_token') || 'mock-jwt-token';
     const removeLink = currentRoster._links[`remove_agent_${agentKey}`];
 
     if (!removeLink) {
@@ -492,7 +553,7 @@ window.removeAgent = async (agentKey) => {
 };
 
 async function executeHalAction(link) {
-    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
+    const token = safeStorage.getItem('jwt_token') || 'mock-jwt-token';
 
     if (ROSTER_SERVICE === 'mock') {
         if (link.href.endsWith('/lock')) currentRoster.status = 'LOCKED';
@@ -505,7 +566,7 @@ async function executeHalAction(link) {
     try {
         const res = await apiFetch(resolveHalUrl(link.href), {
             method: link.method,
-            headers: { 
+            headers: {
                 'X-Player-Id': CURRENT_USER_ID,
                 'Authorization': `Bearer ${token}`
             }
@@ -517,8 +578,8 @@ async function executeHalAction(link) {
 }
 
 async function unarchiveRoster() {
-    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
-    
+    const token = safeStorage.getItem('jwt_token') || 'mock-jwt-token';
+
     if (ROSTER_SERVICE === 'mock') {
         currentRoster.status = 'DRAFT';
         currentRoster._links = mockServerLinks(currentRoster);
@@ -540,7 +601,7 @@ async function unarchiveRoster() {
     try {
         const res = await apiFetch(resolveHalUrl(unarchiveLink.href), {
             method: unarchiveLink.method,
-            headers: { 
+            headers: {
                 'X-Player-Id': CURRENT_USER_ID,
                 'Authorization': `Bearer ${token}`
             }
@@ -574,6 +635,70 @@ async function unarchiveRoster() {
     }
 }
 
+export async function transferCaptain(link) {
+    const token = safeStorage.getItem('jwt_token') || 'mock-jwt-token';
+    const select = document.getElementById('transfer-captain-select');
+    const newCaptainId = select ? select.value : '';
+
+    if (!newCaptainId) {
+        showActionError('Transfer Captain Failed', 'Select a roster member to transfer captain role to.');
+        return;
+    }
+
+    if (ROSTER_SERVICE === 'mock') {
+        currentRoster.captainId = newCaptainId;
+        currentRoster.members = currentRoster.members.map(m => ({
+            ...m,
+            roleType: m.playerId === newCaptainId ? 'CAPTAIN' : 'PLAYER'
+        }));
+        // Current viewer is no longer captain in mock mode, so recomputed links hide captain actions.
+        currentRoster._links = mockServerLinks(currentRoster);
+        renderRosterUI(currentRoster);
+        return;
+    }
+
+    try {
+        const res = await apiFetch(resolveHalUrl(link.href), {
+            method: link.method,
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Player-Id': CURRENT_USER_ID,
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ newCaptainId })
+        });
+
+        if (res.ok) {
+            // Re-GET: server returns fresh _links for the current viewer (no captain actions after transfer).
+            await loadRoster();
+            return;
+        }
+
+        const errorBody = await res.text();
+        let errorMessage = "Unknown error";
+        try {
+            const parsed = JSON.parse(errorBody);
+            errorMessage = parsed?._embedded?.errors?.[0]?.message || parsed?.message || errorBody;
+        } catch {
+            errorMessage = errorBody || "Unknown error";
+        }
+        showActionError('Transfer Captain Failed', errorMessage);
+    } catch (e) {
+        showActionError('Transfer Captain Failed', e.message || 'Unknown error');
+    }
+}
+
+function showActionError(title, message) {
+    const card = document.getElementById('match-result-card');
+    if (!card) return;
+    card.innerHTML = `
+        <div class="p-4 bg-red-950/80 border border-red-500/60 rounded clip-card">
+            <span class="font-teko text-xl text-red-300 uppercase">${title}</span>
+            <div class="text-xs font-mono text-gray-300 mt-1">${message}</div>
+        </div>
+    `;
+}
+
 const matchForm = document.getElementById('match-form');
 if (matchForm) {
     matchForm.onsubmit = async (e) => {
@@ -586,7 +711,7 @@ if (matchForm) {
             if (!currentRoster) {
                 throw new Error('No active roster to submit a match for.');
             }
-            const token = localStorage.getItem('jwt_token');
+            const token = safeStorage.getItem('jwt_token');
             const isWin = document.getElementById('outcome').value === 'WIN';
             const stats = {
                 roundMargin: parseInt(document.getElementById('margin').value, 10),
@@ -627,7 +752,7 @@ if (matchForm) {
 
             const res = await apiFetch(resolveHalUrl(submitLink.href), {
                 method: submitLink.method,
-                headers: { 
+                headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`
                 },
