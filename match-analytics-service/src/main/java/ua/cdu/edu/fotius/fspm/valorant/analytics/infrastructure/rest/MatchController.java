@@ -96,8 +96,13 @@ public class MatchController {
     }
 
     @Error(exception = DomainException.class)
-    public HttpResponse<ErrorDto> handleValidationError(HttpRequest<?> request, DomainException ex) {
-        log.warn("Domain validation failed: {} - {}", ex.getCode(), ex.getMessage());
-        return HttpResponse.badRequest(new ErrorDto(ex.getCode(), ex.getMessage()));
+    public HttpResponse<ErrorDto> handleDomainError(HttpRequest<?> request, DomainException ex) {
+        log.warn("Domain error handled: {} - {}", ex.getCode(), ex.getMessage());
+        HttpStatus status = switch (ex.getCode()) {
+            case "ROSTER_ALREADY_SUBMITTED" -> HttpStatus.CONFLICT;
+            case "MATCH_PERSISTENCE_FAILED" -> HttpStatus.INTERNAL_SERVER_ERROR;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        return HttpResponse.status(status).body(new ErrorDto(ex.getCode(), ex.getMessage()));
     }
 }

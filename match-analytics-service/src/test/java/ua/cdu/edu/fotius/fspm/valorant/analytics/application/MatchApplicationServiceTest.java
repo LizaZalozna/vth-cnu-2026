@@ -3,12 +3,12 @@ package ua.cdu.edu.fotius.fspm.valorant.analytics.application;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
-import io.micronaut.http.exceptions.HttpStatusException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.exception.DomainException;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.Match;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.MatchHistoryItem;
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model.UserScore;
@@ -83,59 +83,59 @@ class MatchApplicationServiceTest {
     }
 
     @Test
-    @DisplayName("GIVEN DRAFT roster WHEN submitMatch THEN rejects with 400 and never archives/saves")
+    @DisplayName("GIVEN DRAFT roster WHEN submitMatch THEN throws ROSTER_NOT_LOCKED and never archives/saves")
     void shouldRejectDraftRoster() {
         rosterIs("DRAFT");
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("ROSTER_NOT_LOCKED", ex.getCode());
         verifyNoInteractions(rankClient, matchRepository);
         verify(rosterClient, never()).archiveRoster(anyString(), anyString());
     }
 
     @Test
-    @DisplayName("GIVEN ARCHIVED roster WHEN submitMatch THEN rejects with 409 (already submitted)")
+    @DisplayName("GIVEN ARCHIVED roster WHEN submitMatch THEN throws ROSTER_ALREADY_SUBMITTED")
     void shouldRejectArchivedRoster() {
         rosterIs("ARCHIVED");
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("ROSTER_ALREADY_SUBMITTED", ex.getCode());
         verifyNoInteractions(rankClient, matchRepository);
     }
 
     @Test
-    @DisplayName("GIVEN roster service returns 404 WHEN submitMatch THEN maps to 400 Bad Request")
-    void shouldMapRosterNotFoundToBadRequest() {
+    @DisplayName("GIVEN roster service returns 404 WHEN submitMatch THEN throws ROSTER_NOT_FOUND")
+    void shouldMapRosterNotFound() {
         when(rosterClient.getRoster(anyString(), anyString()))
                 .thenThrow(new HttpClientResponseException("not found",
                         HttpResponse.status(HttpStatus.NOT_FOUND)));
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("ROSTER_NOT_FOUND", ex.getCode());
         verifyNoInteractions(rankClient, matchRepository);
     }
 
     @Test
-    @DisplayName("GIVEN roster service fails unexpectedly WHEN submitMatch THEN fails fast with 400")
+    @DisplayName("GIVEN roster service fails unexpectedly WHEN submitMatch THEN throws ROSTER_STATUS_UNAVAILABLE")
     void shouldFailFastWhenRosterServiceUnavailable() {
         when(rosterClient.getRoster(anyString(), anyString()))
                 .thenThrow(new RuntimeException("connection refused"));
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("ROSTER_STATUS_UNAVAILABLE", ex.getCode());
         verifyNoInteractions(rankClient, matchRepository);
     }
 
     @Test
-    @DisplayName("GIVEN archive returns 409 WHEN submitMatch THEN rejects with 409 and does not save")
+    @DisplayName("GIVEN archive returns 409 WHEN submitMatch THEN throws ROSTER_ALREADY_SUBMITTED and does not save")
     void shouldRejectWhenArchiveRaceCondition() {
         rosterIs("LOCKED");
         when(rankClient.calculateRating(any()))
@@ -144,15 +144,15 @@ class MatchApplicationServiceTest {
                 HttpResponse.status(HttpStatus.CONFLICT)))
                 .when(rosterClient).archiveRoster(anyString(), anyString());
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("ROSTER_ALREADY_SUBMITTED", ex.getCode());
         verify(matchRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("GIVEN archive fails with 500 WHEN submitMatch THEN rejects with 400 and does not save")
+    @DisplayName("GIVEN archive fails with 500 WHEN submitMatch THEN throws ROSTER_ARCHIVE_FAILED and does not save")
     void shouldRejectWhenArchiveFails() {
         rosterIs("LOCKED");
         when(rankClient.calculateRating(any()))
@@ -161,30 +161,30 @@ class MatchApplicationServiceTest {
                 HttpResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)))
                 .when(rosterClient).archiveRoster(anyString(), anyString());
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("ROSTER_ARCHIVE_FAILED", ex.getCode());
         verify(matchRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("GIVEN repository save fails WHEN submitMatch THEN compensates by unarchiving and throws 500")
+    @DisplayName("GIVEN repository save fails WHEN submitMatch THEN compensates by unarchiving and throws MATCH_PERSISTENCE_FAILED")
     void shouldCompensateWhenPersistenceFails() {
         rosterIs("LOCKED");
         when(rankClient.calculateRating(any()))
                 .thenReturn(new RankCalculatorClient.RankCalculationResponse(25, "PROMOTED"));
         doThrow(new RuntimeException("db down")).when(matchRepository).save(any());
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, ex.getStatus());
+        assertEquals("MATCH_PERSISTENCE_FAILED", ex.getCode());
         verify(rosterClient).unarchiveRoster(ROSTER_ID, TOKEN);
     }
 
     @Test
-    @DisplayName("GIVEN compensation itself fails WHEN submitMatch THEN still throws 500 (does not mask original error)")
+    @DisplayName("GIVEN compensation itself fails WHEN submitMatch THEN still throws MATCH_PERSISTENCE_FAILED (does not mask original error)")
     void shouldNotMaskErrorWhenCompensationFails() {
         rosterIs("LOCKED");
         when(rankClient.calculateRating(any()))
@@ -193,10 +193,10 @@ class MatchApplicationServiceTest {
         doThrow(new RuntimeException("roster service down"))
                 .when(rosterClient).unarchiveRoster(anyString(), anyString());
 
-        HttpStatusException ex = assertThrows(HttpStatusException.class,
+        DomainException ex = assertThrows(DomainException.class,
                 () -> service.submitMatch(ROSTER_ID, MAP, true, 5, score, TOKEN));
 
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, ex.getStatus());
+        assertEquals("MATCH_PERSISTENCE_FAILED", ex.getCode());
         verify(rosterClient).unarchiveRoster(ROSTER_ID, TOKEN);
     }
 

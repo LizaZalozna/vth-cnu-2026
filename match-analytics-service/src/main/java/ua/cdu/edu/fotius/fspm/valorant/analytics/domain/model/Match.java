@@ -2,8 +2,6 @@ package ua.cdu.edu.fotius.fspm.valorant.analytics.domain.model;
 
 import ua.cdu.edu.fotius.fspm.valorant.analytics.domain.exception.DomainException;
 
-import java.util.Objects;
-
 public class Match {
     private final MatchId id;
     private final String rosterId;
@@ -16,6 +14,12 @@ public class Match {
 
     public Match(MatchId id, String rosterId, String mapName,
                  boolean isWin, int roundMargin, UserScore score, int deltaRR, String tierStatus) {
+        if (id == null) {
+            throw new DomainException("INVALID_MATCH_ID", "Match id is required");
+        }
+        if (score == null) {
+            throw new DomainException("INVALID_USER_SCORE", "User score is required");
+        }
         if (rosterId == null || rosterId.isBlank()) {
             throw new DomainException("INVALID_ROSTER_ID", "Roster id is required");
         }
@@ -29,12 +33,12 @@ public class Match {
             throw new DomainException("INVALID_TIER_STATUS", "Tier status is required");
         }
 
-        this.id = Objects.requireNonNull(id);
+        this.id = id;
         this.rosterId = rosterId.trim();
         this.mapName = mapName.trim();
         this.isWin = isWin;
         this.roundMargin = roundMargin;
-        this.score = Objects.requireNonNull(score);
+        this.score = score;
         this.deltaRR = deltaRR;
         this.tierStatus = tierStatus.trim();
     }
