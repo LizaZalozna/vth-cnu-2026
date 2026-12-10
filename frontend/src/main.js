@@ -100,6 +100,8 @@ export function prewarmCloudServices() {
 // _links the real server *would* return. Action handlers read currentRoster._links
 // in mock mode exactly as they do against the live backend, so the client logic is
 // identical in both modes and this is the single place mock hrefs are defined.
+const MIN_MEMBERS_TO_LOCK = 2;
+
 function mockServerLinks(roster) {
     const id = roster.id;
     const links = { self: { href: `/api/v1/rosters/${id}`, method: 'GET' } };
@@ -107,7 +109,7 @@ function mockServerLinks(roster) {
     if (roster.status === 'DRAFT') {
         links.add_agent = { href: `/api/v1/rosters/${id}/agents`, method: 'POST' };
         links.transfer_captain = { href: `/api/v1/rosters/${id}/captain`, method: 'PUT' };
-        if (members.length >= 5) links.lock_in = { href: `/api/v1/rosters/${id}/lock`, method: 'POST' };
+        if (members.length >= MIN_MEMBERS_TO_LOCK) links.lock_in = { href: `/api/v1/rosters/${id}/lock`, method: 'POST' };
         for (const m of members) {
             links[`remove_agent_${m.agentKey}`] = { href: `/api/v1/rosters/${id}/agents/${m.agentKey}`, method: 'DELETE' };
         }
