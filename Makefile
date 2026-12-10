@@ -1,10 +1,11 @@
-# Valorant Tactical Hub — Monorepo Automation Makefile
+# Valorant Tactical Hub — Monorepo Automation Makefile (AWS edition)
 GRADLE_VERSION := 9.9.1
 
-.PHONY: setup-gradle init up-db down-db test build check-cloud-env build-docker run-roster run-analytics run-rank dev-frontend dev-mock dev-api deploy-cloud deploy-frontend teardown-cloud clean-images clean-all
+.PHONY: setup-gradle init up-db down-db test build check-cloud-env build-docker run-roster run-analytics run-rank dev-frontend dev-mock dev-api deploy-cloud cloud-ips deploy-frontend teardown-cloud clean-all
 
-AR_REPO ?= cnu-repo
 SERVICES ?= roster-service match-analytics-service rank-calculator-service
+CLUSTER ?= vth-cluster
+export CLUSTER
 
 # --- Підготовка проєкту та залежностей ---
 setup-gradle:
@@ -49,101 +50,64 @@ dev-mock:
 dev-api:
 	npm --prefix open-api run dev
 
-# --- Збірка Docker-образів та деплой у Google Cloud Run + Neon ---
+# --- Хмара: AWS (ECR + ECS Fargate + S3) + Neon ---
+# Потрібен кореневий .env.cloud з рядками AWS_ACCOUNT_ID та AWS_REGION (eu-north-1).
 LOAD_ENV = test -f .env.cloud || (echo "ERROR: .env.cloud not found." && exit 1); \
 	set -a && eval "$$(tr -d '\r' < .env.cloud)" && set +a
 
 check-cloud-env:
 	@$(LOAD_ENV) && \
-	test -n "$$GCP_PROJECT_ID" || (echo "ERROR: GCP_PROJECT_ID is not set in .env.cloud" && exit 1) && \
-	test -n "$$GCP_REGION" || (echo "ERROR: GCP_REGION is not set in .env.cloud" && exit 1) && \
-	test -n "$$ROSTER_JDBC_DATABASE_URL" || (echo "ERROR: ROSTER_JDBC_DATABASE_URL is not set in .env.cloud" && exit 1) && \
-	test -n "$$ANALYTICS_JDBC_DATABASE_URL" || (echo "ERROR: ANALYTICS_JDBC_DATABASE_URL is not set in .env.cloud" && exit 1) && \
-	test -n "$$DB_USER" || (echo "ERROR: DB_USER is not set in .env.cloud" && exit 1) && \
-	test -n "$$DB_PASSWORD" || (echo "ERROR: DB_PASSWORD is not set in .env.cloud" && exit 1)
+	test -n "$$AWS_ACCOUNT_ID" || (echo "ERROR: AWS_ACCOUNT_ID is not set in .env.cloud" && exit 1) && \
+	test -n "$$AWS_REGION" || (echo "ERROR: AWS_REGION is not set in .env.cloud" && exit 1)
 
+# Збирає образи через Jib і пушить їх в ECR (репозиторії мають вже існувати)
 build-docker: check-cloud-env
-	@$(LOAD_ENV) && ./gradlew jib
+	@$(LOAD_ENV) && \
+	aws ecr get-login-password --region $$AWS_REGION | docker login --username AWS --password-stdin $$AWS_ACCOUNT_ID.dkr.ecr.$$AWS_REGION.amazonaws.com && \
+	./gradlew jib
 
+# Запускає (або знову вмикає) сервіси в ECS
 deploy-cloud: check-cloud-env
 	@$(LOAD_ENV) && \
-	echo "=== [1/4] Deploying rank-calculator-service ===" && \
-	gcloud run deploy rank-calculator-service \
-		--image=$$GCP_REGION-docker.pkg.dev/$$GCP_PROJECT_ID/cnu-repo/rank-calculator-service:latest \
-		--project=$$GCP_PROJECT_ID \
-		--region=$$GCP_REGION \
-		--platform=managed \
-		--allow-unauthenticated \
-		--memory=512Mi \
-		--cpu-boost \
-		--min-instances=0 \
-		--max-instances=3 \
-		--set-env-vars="VTH_ENVIRONMENT=cloud,DB_USER=$$DB_USER,DB_PASSWORD=$$DB_PASSWORD" && \
-	echo "=== [2/4] Deploying roster-service (Phase 1: without ANALYTICS_SERVICE_URL) ===" && \
-	gcloud run deploy roster-service \
-		--image=$$GCP_REGION-docker.pkg.dev/$$GCP_PROJECT_ID/cnu-repo/roster-service:latest \
-		--project=$$GCP_PROJECT_ID \
-		--region=$$GCP_REGION \
-		--platform=managed \
-		--allow-unauthenticated \
-		--memory=512Mi \
-		--cpu-boost \
-		--min-instances=0 \
-		--max-instances=3 \
-		--set-env-vars="VTH_ENVIRONMENT=cloud,ROSTER_JDBC_DATABASE_URL=$$ROSTER_JDBC_DATABASE_URL,DB_USER=$$DB_USER,DB_PASSWORD=$$DB_PASSWORD" && \
-	echo "=== [3/4] Deploying match-analytics-service ===" && \
-	RANK_URL=$$(gcloud run services describe rank-calculator-service --project=$$GCP_PROJECT_ID --region=$$GCP_REGION --format='value(status.url)'); \
-	ROSTER_URL=$$(gcloud run services describe roster-service --project=$$GCP_PROJECT_ID --region=$$GCP_REGION --format='value(status.url)'); \
-	gcloud run deploy match-analytics-service \
-		--image=$$GCP_REGION-docker.pkg.dev/$$GCP_PROJECT_ID/cnu-repo/match-analytics-service:latest \
-		--project=$$GCP_PROJECT_ID \
-		--region=$$GCP_REGION \
-		--platform=managed \
-		--allow-unauthenticated \
-		--memory=512Mi \
-		--cpu-boost \
-		--min-instances=0 \
-		--max-instances=3 \
-		--set-env-vars="VTH_ENVIRONMENT=cloud,ANALYTICS_JDBC_DATABASE_URL=$$ANALYTICS_JDBC_DATABASE_URL,DB_USER=$$DB_USER,DB_PASSWORD=$$DB_PASSWORD,ROSTER_SERVICE_URL=$$ROSTER_URL,RANK_CALCULATOR_URL=$$RANK_URL,RANK_SERVICE_URL=$$RANK_URL" && \
-	echo "=== [4/4] Phase 2 Wiring: Injecting ANALYTICS_SERVICE_URL into roster-service ===" && \
-	ANALYTICS_URL=$$(gcloud run services describe match-analytics-service --project=$$GCP_PROJECT_ID --region=$$GCP_REGION --format='value(status.url)'); \
-	gcloud run services update roster-service \
-		--project=$$GCP_PROJECT_ID \
-		--region=$$GCP_REGION \
-		--update-env-vars="ANALYTICS_SERVICE_URL=$$ANALYTICS_URL"
-
-deploy-frontend: check-cloud-env
-	@$(LOAD_ENV) && \
-	echo "=== Building and deploying Frontend to Firebase Hosting ===" && \
-	ROSTER_URL=$$(gcloud run services describe roster-service --project=$$GCP_PROJECT_ID --region=$$GCP_REGION --format='value(status.url)'); \
-	ANALYTICS_URL=$$(gcloud run services describe match-analytics-service --project=$$GCP_PROJECT_ID --region=$$GCP_REGION --format='value(status.url)'); \
-	echo "Injecting ROSTER_URL=$$ROSTER_URL and ANALYTICS_URL=$$ANALYTICS_URL"; \
-	VITE_ROSTER_SERVICE_URL=$$ROSTER_URL VITE_ANALYTICS_SERVICE_URL=$$ANALYTICS_URL npm --prefix frontend run deploy -- --project=$$GCP_PROJECT_ID
-
-# --- Cloud cleanup targets (teardown) ---
-
-teardown-cloud: check-cloud-env
-	@$(LOAD_ENV) && \
-	echo "=== Deleting Cloud Run services in $$GCP_REGION ===" && \
 	for svc in $(SERVICES); do \
-		gcloud run services delete $$svc \
-			--region=$$GCP_REGION \
-			--project=$$GCP_PROJECT_ID \
-			--quiet 2>/dev/null || true; \
+		aws ecs update-service --cluster $(CLUSTER) --service $$svc --desired-count 1 --region $$AWS_REGION > /dev/null; \
 	done && \
-	echo "=== Disabling public Firebase Hosting site ===" && \
-	npx --prefix frontend firebase hosting:disable --project=$$GCP_PROJECT_ID --force 2>/dev/null || true && \
-	echo "=== Services stopped. Images kept in $(AR_REPO). ==="
+	echo "=== Services started. Public IPs change on every start: run 'make cloud-ips' ===" && \
+	echo "=== If match-analytics-service got a new IP, update ANALYTICS_SERVICE_URL in roster-service ==="
 
-clean-images: check-cloud-env
+# Показує публічні IP сервісів
+cloud-ips: check-cloud-env
 	@$(LOAD_ENV) && \
-	echo "=== Cleaning images in $$GCP_REGION-docker.pkg.dev/$$GCP_PROJECT_ID/$(AR_REPO) ===" && \
 	for svc in $(SERVICES); do \
-		gcloud artifacts docker images delete \
-			$$GCP_REGION-docker.pkg.dev/$$GCP_PROJECT_ID/$(AR_REPO)/$$svc \
-			--delete-tags \
-			--quiet 2>/dev/null || true; \
+		echo "$$svc: $$(./scripts/aws-ip.sh $$svc)"; \
 	done
 
-clean-all: teardown-cloud clean-images
-	@echo "=== Full GCP and Firebase cleanup complete. ==="
+# Збирає фронтенд з адресами сервісів з AWS і публікує в S3
+deploy-frontend: check-cloud-env
+	@$(LOAD_ENV) && \
+	BUCKET=vth-frontend-$$AWS_ACCOUNT_ID && \
+	ROSTER_IP=$$(./scripts/aws-ip.sh roster-service) && \
+	ANALYTICS_IP=$$(./scripts/aws-ip.sh match-analytics-service) && \
+	echo "=== Building frontend: roster=$$ROSTER_IP analytics=$$ANALYTICS_IP ===" && \
+	VITE_ROSTER_SERVICE_URL=http://$$ROSTER_IP:8080 VITE_ANALYTICS_SERVICE_URL=http://$$ANALYTICS_IP:8080 VITE_MODE_NAME=AWS npm --prefix frontend run build:cloud && \
+	(aws s3 mb s3://$$BUCKET --region $$AWS_REGION 2>/dev/null || true) && \
+	aws s3api put-public-access-block --bucket $$BUCKET --public-access-block-configuration BlockPublicAcls=false,IgnorePublicAcls=false,BlockPublicPolicy=false,RestrictPublicBuckets=false && \
+	aws s3 website s3://$$BUCKET --index-document index.html --error-document index.html && \
+	aws s3api put-bucket-policy --bucket $$BUCKET --policy '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::'$$BUCKET'/*"}]}' && \
+	aws s3 sync frontend/dist s3://$$BUCKET --delete --region $$AWS_REGION && \
+	echo "=== Frontend: http://$$BUCKET.s3-website.$$AWS_REGION.amazonaws.com ==="
+
+# --- Cleanup (teardown) ---
+# Зупиняє Fargate-завдання (витрати припиняються) і видаляє сайт з S3.
+teardown-cloud: check-cloud-env
+	@$(LOAD_ENV) && \
+	echo "=== Stopping ECS services in $$AWS_REGION ===" && \
+	for svc in $(SERVICES); do \
+		aws ecs update-service --cluster $(CLUSTER) --service $$svc --desired-count 0 --region $$AWS_REGION > /dev/null 2>&1 || true; \
+	done && \
+	echo "=== Removing frontend bucket ===" && \
+	(aws s3 rb s3://vth-frontend-$$AWS_ACCOUNT_ID --force --region $$AWS_REGION 2>/dev/null || true) && \
+	echo "=== Services stopped (desired-count 0). Images kept in ECR. ==="
+
+clean-all: teardown-cloud
+	@echo "=== AWS cleanup complete. ==="
