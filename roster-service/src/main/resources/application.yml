@@ -6,6 +6,10 @@ micronaut:
     cors:
       enabled: true
 
+endpoints:
+  health:
+    enabled: false
+
 datasources:
   default:
     driver-class-name: org.postgresql.Driver
@@ -22,3 +26,4 @@ flyway:
 analytics:
   service:
     url: ${ANALYTICS_SERVICE_URL:`http://localhost:8081`}
+

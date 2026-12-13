@@ -28,6 +28,9 @@ subprojects {
     tasks.withType<Test> {
         useJUnitPlatform()
         maxHeapSize = "384m"
+        // Force UTC so the PostgreSQL 18 test container accepts the JDBC session
+        // TimeZone (legacy zones like Europe/Kiev are no longer valid there).
+        systemProperty("user.timezone", "UTC")
     }
 
     extensions.configure<JavaPluginExtension> {
@@ -55,9 +58,9 @@ subprojects {
             }
         }
         to {
-            val gcpProject = System.getenv("GCP_PROJECT_ID") ?: "YOUR_PROJECT_ID"
-            val gcpRegion = System.getenv("GCP_REGION") ?: "us-central1"
-            image = "$gcpRegion-docker.pkg.dev/$gcpProject/cnu-repo/${project.name}:latest"
+            val awsAccount = System.getenv("AWS_ACCOUNT_ID") ?: "971290362469"
+            val awsRegion = System.getenv("AWS_REGION") ?: "eu-north-1"
+            image = "$awsAccount.dkr.ecr.$awsRegion.amazonaws.com/${project.name}:latest"
         }
         container {
             ports = listOf("8080")

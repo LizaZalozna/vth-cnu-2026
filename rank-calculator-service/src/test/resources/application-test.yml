@@ -1,0 +1,4 @@
+micronaut:
+  server:
+    # Use a random port so multiple @MicronautTest classes never clash on 8082.
+    port: -1

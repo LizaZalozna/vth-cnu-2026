@@ -6,8 +6,12 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
+import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import ua.cdu.edu.fotius.fspm.valorant.analytics.infrastructure.rest.HealthController;
+
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,5 +38,21 @@ class HealthControllerTest {
         var res = client.toBlocking().exchange(HttpRequest.GET("/health"), String.class);
         assertEquals(HttpStatus.OK, res.getStatus());
         assertTrue(res.body().contains("\"status\":\"UP\""));
+    }
+
+    @Test
+    @DisplayName("WHEN the database is unreachable THEN health reports 500 DOWN instead of throwing")
+    void healthReturnsDownWhenDatabaseFails() {
+        // Point Jdbi at a port nothing listens on; withHandle() fails on connect.
+        Jdbi failingJdbi = Jdbi.create("jdbc:postgresql://127.0.0.1:1/does_not_exist", "nobody", "nothing");
+        HealthController controller = new HealthController(failingJdbi);
+
+        var res = controller.health();
+
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, res.getStatus());
+        Map<String, String> body = res.body();
+        assertNotNull(body);
+        assertEquals("DOWN", body.get("status"));
+        assertEquals("match-analytics-service", body.get("service"));
     }
 }

@@ -335,7 +335,7 @@ class RosterControllerTest {
             client.toBlocking().exchange(addMemberReq, String.class);
 
             var transferReq = HttpRequest.PUT("/api/v1/rosters/" + rosterId + "/captain",
-                            new RosterController.TransferCaptainRequest("p-002"))
+                            new RosterController.TransferCaptainRequest("p-001")) // target the actual captain
                     .header("X-Player-Id", "p-002") // not captain
                     .header("Authorization", "Bearer " + token);
             var ex = assertThrows(HttpClientResponseException.class,
@@ -345,6 +345,41 @@ class RosterControllerTest {
             String body = ex.getResponse().getBody(String.class).orElse("");
             assertTrue(body.contains("\"code\":\"FORBIDDEN_NOT_CAPTAIN\""));
             assertTrue(body.contains("\"message\""));
+            assertFalse(body.contains("stackTrace"));
+            assertFalse(body.contains("java.lang"));
+            assertFalse(body.contains("\tat "));
+        }
+
+        @Test
+        @DisplayName("WHEN transferring captain with blank newCaptainId THEN 400 Bad Request (validation)")
+        void testTransferCaptainWithBlankIdReturns400() throws Exception {
+            String token = authToken();
+
+            var transferReq = HttpRequest.PUT("/api/v1/rosters/" + TEST_ROSTER_ID + "/captain",
+                            new RosterController.TransferCaptainRequest(""))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            var ex = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(transferReq, String.class));
+
+            assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        }
+
+        @Test
+        @DisplayName("WHEN captain transfers captaincy to themselves THEN 400 Bad Request with SELF_CAPTAIN_TRANSFER")
+        void testTransferCaptainToSelfReturns400() throws Exception {
+            String token = authToken();
+
+            var transferReq = HttpRequest.PUT("/api/v1/rosters/" + TEST_ROSTER_ID + "/captain",
+                            new RosterController.TransferCaptainRequest("p-001"))
+                    .header("X-Player-Id", "p-001")
+                    .header("Authorization", "Bearer " + token);
+            var ex = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(transferReq, String.class));
+
+            assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+            String body = ex.getResponse().getBody(String.class).orElse("");
+            assertTrue(body.contains("\"code\":\"SELF_CAPTAIN_TRANSFER\""));
             assertFalse(body.contains("stackTrace"));
             assertFalse(body.contains("java.lang"));
             assertFalse(body.contains("\tat "));
